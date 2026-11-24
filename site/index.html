@@ -96,7 +96,7 @@
 <div id="map"></div>
 <div id="col">
 <div id="head" class="panel">
-  <div class="ph"><div><h1>Offshore Decommissioning Data Map</h1><div class="by">by <a href="https://veridisengenharia.com/?de=mapa-global-topo" target="_blank" rel="noopener">Veridis Engenharia</a></div></div><button class="tg" aria-label="Minimize" title="Minimize">&#8211;</button></div>
+  <div class="ph"><div><h1>Offshore Decommissioning Data Map</h1><div class="by">by <a href="https://veridisengenharia.com/?de=mapa-global-topo" target="_blank" rel="noopener">Veridis Engenharia</a></div></div><button class="tg" aria-label="Minimize" title="Minimize">&minus;</button></div>
   <div class="body"><p>What public sources (regulators, other state bodies, national oil companies and other primary documents named in each card) make accessible about offshore installations at the end of their life. Color shows access to the jurisdiction's data, not its decommissioning activity.</p>
   <p class="by"><a href="#data">Data table, citation and download</a></p>
   <details class="lim"><summary>About this map</summary><div id="about"><p>What this map asks. For each jurisdiction, one question: does end-of-life data on offshore oil and gas installations exist, and is it accessible to the public? Each answer is recorded with the source, a verbatim excerpt where possible, and the access date.</p><p>International context. Article 60(3) of the United Nations Convention on the Law of the Sea requires abandoned or disused installations to be removed and appropriate publicity to be given to the depth, position and dimensions of any installation not entirely removed. IMO Resolution A.672(16) of 1989 sets guidelines and standards for removal, including notification to IMO and indication on nautical charts. Regional instruments, such as OSPAR Decision 98/3 in the North-East Atlantic, add their own rules. This map does not assess compliance with any of these instruments: it records what is publicly accessible.</p><p style="margin-bottom:2px"><b>Categories</b></p><dl class="defs"><dt>Per-asset register</dt><dd>A public list of installations or wells with an end-of-life status for each (removed, abandoned, disused, awaiting decommissioning), published or linked by a public body, including through OSPAR; or a public list of decommissioning activities that covers the jurisdiction, with a phase for each. An empty table of installations taken out of operation, published in an official document in the regulatory format, counts as a declared zero.</dd><dt>Case-level disclosure</dt><dd>Decommissioning projects described one by one (page, report, authorization), without a register from which the whole set can be listed.</dd><dt>Aggregates only</dt><dd>Only totals, counts, provisions or funds, without identifying the installation.</dd><dt>End-of-life data via data service only</dt><dd>A register with end-of-life status exists, but can only be reached through a data service behind the website, with no link or download offered.</dd><dt>Exists, sold</dt><dd>End-of-life data exist and are sold; the package sold must be shown to carry the end-of-life status.</dd><dt>Exists, behind login</dt><dd>End-of-life data exist behind registration or login.</dd><dt>Restricted by law</dt><dd>Publication is restricted by a legal instrument that was located and is cited.</dd><dt>No end-of-life data found</dt><dd>No end-of-life data located in the official sources examined, including where a concession map or a list of wells without status exists.</dd><dt>Not verified</dt><dd>The primary source could not be reached (block, website down), or the regulator's website responded but was not examined for end-of-life data, during the access window. This category makes no finding about whether the jurisdiction publishes.</dd></dl><p>Boundaries and names. Maritime boundaries come from the Marine Regions EEZ layer (CC BY 4.0), retrieved in October 2026 and simplified for display. The boundaries, names and designations shown do not imply any opinion concerning the legal status of any country, territory or area, or the delimitation of its frontiers.</p><p>Version 1.0. Data accessed 2026-10-14 to 2026-10-28. Published by Veridis Engenharia (Brazil), <a href="https://veridisengenharia.com/?de=mapa-global-about" target="_blank" rel="noopener">veridisengenharia.com</a>. Regulators and data holders are invited to send corrections, which are checked against the source and dated in the card: contato@veridisengenharia.com.</p></div></details>
@@ -104,8 +104,8 @@
   <span class="prov">Version 1.0 · sources accessed 2026-10-14 to 2026-10-28</span>
 </div>
 <div id="legend" class="panel"></div>
-<div id="dossier" class="panel"><div class="ph"><h2>Brazil, asset by asset</h2><button class="tg" aria-label="Minimize" title="Minimize">&#8211;</button></div>
-  <div class="body"><p style="margin:0">For Brazil, a <a href="/brazil/">dated series of captures of the ANP decommissioning dashboard</a> is kept at installation level. Companies can request a Brazil decommissioning dossier from <a href="https://veridisengenharia.com/?de=mapa-global-dossier" target="_blank" rel="noopener">Veridis Engenharia</a>: <a id="dossier-mail" href="#"></a></p></div></div>
+<div id="dossier" class="panel"><div class="ph"><h2>Brazil, asset by asset</h2><button class="tg" aria-label="Minimize" title="Minimize">&minus;</button></div>
+  <div class="body"><p style="margin:0">For Brazil, a <a href="/brazil/">dated series of captures of the ANP decommissioning dashboard</a> is kept at installation level. Questions about the Brazil series: <a href="https://veridisengenharia.com/?de=mapa-global-dossier" target="_blank" rel="noopener">Veridis Engenharia</a>, <a id="dossier-mail" href="#"></a></p></div></div>
 </div>
 <div id="card" class="panel"></div>
 <section id="data" aria-labelledby="data-h">
@@ -166,11 +166,11 @@ const multiline = s => esc(s).replace(/ \|\| /g, "<br>");  // several regulators
 const row = (k, v) => `<dt>${k}</dt><dd>${v ? multiline(v) : '<span style="color:var(--mut)">not recorded</span>'}</dd>`;
 const links = u => (u || "").split(/\s*;\s*/).filter(Boolean)
   .map((x, i, a) => `<a href="${esc(x)}" target="_blank" rel="noopener">Evidence source${a.length > 1 ? " " + (i + 1) : ""}</a>`).join(" · ");
-const minBtn = `<button class="tg" aria-label="Minimize" title="Minimize">&#8211;</button>`;
+const minBtn = `<button class="tg" aria-label="Minimize" title="Minimize">&minus;</button>`;
 
 // coverage, limitations and the about text are static HTML written by gerar_prototipo.py (crawlers read them without running this script)
 const dm = document.getElementById("dossier-mail");
-dm.textContent = D.contact; dm.href = "mailto:" + D.contact + "?subject=" + encodeURIComponent("Brazil decommissioning dossier");
+dm.textContent = D.contact; dm.href = "mailto:" + D.contact + "?subject=" + encodeURIComponent("Question about the Brazil series");
 // hatch for "not verified": it makes no finding, so it must not read as a darker shade of "no data"
 map.on("load", () => {
   const c = document.createElement("canvas"); c.width = c.height = 8; const g = c.getContext("2d");
@@ -210,7 +210,7 @@ legend.addEventListener("change", e => {
 function setMin(panel, min) {
   panel.classList.toggle("min", min);
   const b = panel.querySelector(".tg");
-  b.innerHTML = min ? "+" : "&#8211;"; b.title = b.ariaLabel = min ? "Expand" : "Minimize";
+  b.innerHTML = min ? "+" : "&minus;"; b.title = b.ariaLabel = min ? "Expand" : "Minimize";
   try { localStorage.setItem("min_" + panel.id, min ? "1" : "0"); } catch (e) {}
 }
 function wireMin(panel, defaultMin) {
@@ -242,7 +242,7 @@ map.on("click", "eez-fill", e => {
     <p style="font-size:12px;color:var(--mut)">Is this card out of date? <a href="mailto:${esc(D.contact)}?subject=${encodeURIComponent("Correction: " + p.territory1)}">Report a correction</a>. Corrections are checked against the source and dated.</p></div>`;
   card.classList.remove("min");
   const t = card.querySelector(".tg:not(#close)");
-  t.addEventListener("click", () => { const m = !card.classList.contains("min"); card.classList.toggle("min", m); t.innerHTML = m ? "+" : "&#8211;"; });
+  t.addEventListener("click", () => { const m = !card.classList.contains("min"); card.classList.toggle("min", m); t.innerHTML = m ? "+" : "&minus;"; });
   document.getElementById("close").onclick = () => card.style.display = "none";
 });
 map.on("click", "pts", e => {

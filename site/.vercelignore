@@ -1,0 +1,11 @@
+# Vai ao ar so o que a pagina serve: index.html, brazil/, edicoes/ (dado da serie), robots.txt, sitemap.xml,
+# llms.txt, og-image.png e o arquivo da chave do IndexNow. Codigo, molde, cache e dado de trabalho ficam fora.
+*.py
+*.pyc
+__pycache__/
+template.html
+.gitignore
+*.bak
+*.tmp
+*.orig
+*.log
