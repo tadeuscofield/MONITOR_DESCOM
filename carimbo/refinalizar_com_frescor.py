@@ -93,8 +93,11 @@ def main() -> int:
 
     feitos, falhou = 0, 0
     for d, pre, cert, atual, no_enclave in alvos:
-        # Quote da CVM de produção: a chave do emissor vive no enclave, e a reassinatura é pedida
-        # a ele. Com a chave offline o verificador recusaria (a chave é escolhida pelo compromisso).
+        # Quote da CVM de produção: a chave do emissor é derivada no enclave (e, fora dele, por quem
+        # tem a chave raiz do KMS da plataforma; DCAP-Offline-Verifier, docs/CVM_OPERACAO.md, seção 5d),
+        # e a reassinatura é pedida a ele. Com a chave offline o verificador recusaria (a chave é escolhida
+        # pelo compromisso). Com a chave antiga do enclave, a que tem corte, o --finalize recusa a
+        # reassinatura (sai 1, nada gravado) e este laço a conta em FALHOU.
         extra = []
         if no_enclave:
             url = endereco_da_cvm()

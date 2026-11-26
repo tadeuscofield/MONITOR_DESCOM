@@ -37,8 +37,10 @@ script a partir do primeiro ciclo depois da publicação da troca de CVM.
 
 import argparse
 import csv
+import datetime
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -55,11 +57,20 @@ SITE = RAIZ / "site"
 CLAUDE = RAIZ.parent
 ATESTAR = CLAUDE / "Blockchain-TEE" / "tools" / "atestar_lote.py"
 VERIFICADOR = CLAUDE / "DCAP-Offline-Verifier" / "cli.py"
-# CVM de produção (desde 05/10/2026): a chave do emissor é derivada dentro dela e não existe em
-# arquivo, então a assinatura do certificado é pedida ao enclave (--assinar-no-tee), autorizada
-# pela chave de operador local. A chave offline não serve para estes quotes: o verificador a
-# recusaria. A URL da CVM não fica no CÓDIGO deste repositório, que é público: é configuração
-# de operação, não parte do método, e ninguém precisa dela para verificar um certificado. Não é
+# CVM de produção (desde 05/10/2026): a chave do emissor é derivada dentro dela a partir da chave
+# raiz do KMS da plataforma e não fica em arquivo; quem tiver essa raiz deriva a mesma chave fora do
+# enclave. Em 05/11/2026 a raiz foi obtida por terceiro, e este app foi migrado depois para a raiz
+# nova, da qual a CVM deriva outra chave (as datas e as fontes: DCAP-Offline-Verifier,
+# docs/CVM_OPERACAO.md, seções 5d e 5e). O verificador de linha de comando (VERIFICADOR, com que
+# este ciclo emite e confere) escolhe a chave pelo compromisso do quote, no registro de emissores
+# dele (issuer.py): a nova é a do bloco CHAVE_NOVA_DO_ENCLAVE, e a antiga só passa em certificado
+# com carimbo de tempo verificado anterior a 2026-11-04T00:00:00Z e na lista fechada
+# (CORTE_TEE_2026, LEGITIMOS_TEE_2026). O site de atestação e o Neptuno cortam a antiga em outra
+# data, 2026-11-20T00:00:00Z, cada um com a sua regra (seção 5d). A assinatura do certificado é
+# pedida ao enclave (--assinar-no-tee), autorizada pela chave de operador local. A chave offline
+# não serve para estes quotes: o verificador a recusaria. A URL da CVM não fica no CÓDIGO deste
+# repositório, que é público: é configuração de operação, não parte do método, e ninguém precisa
+# dela para verificar um certificado. Não é
 # segredo: o identificador da app, que forma o endereço, vai no event log dos certificados
 # publicados em carimbo/atestacoes que o trazem (os da CVM antiga trazem o dela). Vem da variável
 # VERIDIS_CVM_URL ou do arquivo local abaixo.
@@ -170,6 +181,144 @@ def origem_da_chave_do_certificado(cert_path):
     return e.origem if e is not None else None
 
 
+# Linha de etapa do `cli.py --cert` (DCAP-Offline-Verifier, cli.py, _print_result): "[OK ] 1) ...",
+# "[FALHOU] 1) ...", "[PARC] 5) <rótulo>: <motivo>" (só a etapa 5) e "[ -- ] <n>) <rótulo>: não
+# avaliado". Quais etapas saem depende do certificado: a 6 e a 7 só com collateral, a 8 só com
+# carimbo de tempo.
+LINHA_DE_ETAPA = re.compile(r"\s*\[(OK |FALHOU|PARC| -- )\] (\d+b?)\) [^:]*(?:: (.*))?")
+MARCA_NO_RELATORIO = {"FALHOU": "FALHOU", "PARC": "parcial", " -- ": "não avaliada"}
+
+
+def rotulo_da_verificacao(codigo, saida):
+    """Rótulo da coluna "verificação" do RELATORIO.md, lido da saída do `cli.py --cert`, nunca dos
+    campos do certificado: as etapas que não saíram OK, com o motivo que o verificador imprime ao
+    lado, e, com código de saída diferente de 0, a linha de recusa. `codigo` None: o verificador não
+    rodou, e `saida` diz por quê.
+
+    A linha de recusa é a primeira linha ">>" depois do último separador "====" (o fim do quadro de
+    etapas e veredito), ou a primeira linha não vazia quando não há nenhuma ">>" ali (erro de uso,
+    formato desconhecido)."""
+    if codigo is None:
+        return "FALHOU: " + saida
+    linhas = saida.splitlines()
+    etapas = [m.groups() for m in map(LINHA_DE_ETAPA.fullmatch, linhas) if m]
+    fora = [f"etapa {n} {MARCA_NO_RELATORIO[marca]}"
+            + (f" ({motivo.strip()})" if motivo and marca != " -- " else "")
+            for marca, n, motivo in etapas if marca != "OK "]
+    if codigo == 0:
+        if not etapas:
+            return "aceito (saída 0), sem linha de etapa na saída do verificador"
+        if not fora:
+            return f"aceito, as {len(etapas)} etapas OK"
+        return f"aceito, {len(etapas) - len(fora)} de {len(etapas)} etapas OK; " + "; ".join(fora)
+    fim = max((i for i, l in enumerate(linhas) if l.strip() and set(l.strip()) == {"="}), default=-1)
+    depois = [l.strip() for l in linhas[fim + 1:] if l.strip()]
+    recusa = next((l[2:].strip() for l in depois if l.startswith(">>")),
+                  depois[0] if depois else "sem saída")
+    return f"FALHOU (saída {codigo}): " + "".join(f + "; " for f in fora) + recusa.rstrip(".")
+
+
+# Nota do `cli.py --cert`: "   nota: <texto>" (cli.py, _print_result; os textos vêm de verify.py,
+# collateral.py, timestamp.py e eventlog.py, e cada nota sai numa linha). Ressalva é a nota em que o
+# verificador declara o que não conferiu, não congelou, não avaliou, não executou, não julgou ou não
+# afirmou sobre o certificado, com "NÃO" em maiúsculas ou em minúsculas. A nota que relata resultado
+# (aceito, reconhecido, conferido no instante do carimbo, "Build NÃO reconhecido", "NÃO distingue a
+# causa", "NÃO aceito") não é ressalva, e a linha "ERRO:" (res.errors) não é nota.
+LINHA_DE_NOTA = re.compile(r"\s*nota: (.*)")
+# Valores que mudam de um certificado para outro dentro do mesmo texto de nota (datas, rodada de
+# avaliação do TCB Info, FMSPC, número de eventos): trocados por um marcador para a legenda agrupar
+# a mesma nota. O marcador vai entre crases porque a legenda é Markdown, e "<data>" solto seria lido
+# como tag HTML.
+VALOR_VARIAVEL = (
+    (re.compile(r"\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:\d{2})?"),
+     "`<data>`"),
+    (re.compile(r"(\(tcbEvaluationDataNumber\) )[^,\s]+"), r"\1`<rodada>`"),
+    (re.compile(r"(FMSPC )[0-9A-Fa-f]+"), r"\1`<fmspc>`"),
+    (re.compile(r"^(event log: )\d+( evento\(s\) não pinado)"), r"\1`<n>`\2"),
+)
+# As ressalvas que o verificador tem hoje, com o rótulo curto da coluna: (padrão, rótulo), por
+# re.match no texto já com os marcadores de VALOR_VARIAVEL; o primeiro que casar vale. A fonte de
+# cada uma está ao lado. Nota fora desta lista com "NÃO" maiúsculo seguido de particípio
+# (NOTA_COM_RESSALVA, com "foi" ou "foram" no meio ou não) também entra, com o texto até o primeiro
+# ": " como rótulo; nota fora da lista sem isso não entra.
+RESSALVAS_CONHECIDAS = (
+    # verify.py: validade das cadeias (só a variante sem carimbo de tempo válido)
+    (r"Validade das cadeias de certificados conferida em `<data>` UTC: instante o relógio de quem "
+     r"verifica", "validade das cadeias no relógio de quem verifica"),
+    # collateral.py: CRL do PCK, CRL da raiz, janela, rodada do TCB Info, nível de TCB
+    (r"CRL assinada pela CA e ancorada na raiz Intel: NÃO", "revogação do cert PCK NÃO avaliada"),
+    (r"CRL da raiz Intel NÃO congelada", "CRL da raiz Intel NÃO congelada"),
+    (r"Janela de validade do collateral .*NÃO conferida", "janela do collateral NÃO conferida"),
+    (r"Informativo, NÃO julgado: rodada .*datas NÃO conferidas",
+     "rodada do TCB Info NÃO julgada, datas NÃO conferidas"),
+    (r"Informativo, NÃO julgado: rodada ", "rodada do TCB Info NÃO julgada"),
+    (r"Nível de TCB NÃO avaliado", "nível de TCB NÃO avaliado, peça recusada"),
+    (r"Nível de TCB \(collateral embutido, .*NÃO AVALIADO", "nível de TCB NÃO AVALIADO"),
+    # verify.py: etapas não avaliadas em quote não genuíno, falta de collateral, data, nonce
+    (r"Assinatura do QE report NÃO avaliada", "assinatura do QE report NÃO avaliada"),
+    (r"Amarração da AK NÃO avaliada", "amarração da AK NÃO avaliada"),
+    (r"Assinatura do quote NÃO avaliada", "assinatura do quote NÃO avaliada"),
+    (r"Atributos do TD NÃO avaliados", "atributos do TD NÃO avaliados"),
+    (r"Vínculo do documento NÃO avaliado", "vínculo do documento NÃO avaliado"),
+    (r"hash do documento não informado", "hash do documento não informado"),
+    (r"event log não avaliado", "event log não avaliado"),
+    (r"Identidade do build só vale em quote genuíno", "identidade do build não afirmada"),
+    (r"Revogação/TCB NÃO avaliados", "revogação e TCB NÃO avaliados"),
+    (r"Sem o collateral da Intel junto", "sem collateral: CRL, TCB e módulo TDX NÃO executados"),
+    (r"Data NÃO afirmada", "data NÃO afirmada"),
+    (r"carimbo de tempo: nonce NÃO conferido", "nonce do carimbo NÃO conferido"),
+    # timestamp.py (prefixo "carimbo de tempo: " posto por verify.py)
+    (r"carimbo de tempo: nonce não fornecido: check 4 não executado",
+     "nonce não fornecido, check 4 não executado"),
+    (r"carimbo de tempo: âncora pinada em .*nenhuma assinatura de elo foi conferida",
+     "âncora da ACT sem elo conferido"),
+    # eventlog.py (prefixo "event log: " posto por verify.py)
+    (r"event log: `<n>` evento\(s\) não pinado\(s\)", "eventos do event log não pinados"),
+)
+NOTA_COM_RESSALVA = re.compile(r"NÃO (?:foi |foram )?(?i:conferid|congelad|avaliad|executad|julgad|"
+                               r"afirmad|verificad)")
+
+
+def ressalvas_do_verificador(saida):
+    """[(rótulo, texto)] das notas de ressalva que o `cli.py --cert` imprimiu sobre um certificado
+    (RESSALVAS_CONHECIDAS, ou NOTA_COM_RESSALVA para a que não está na lista), na ordem da saída e
+    sem repetir o par. `texto` é a nota como saiu, com os valores de VALOR_VARIAVEL trocados pelo
+    marcador. Só lê a saída: sem linha de nota, a lista sai vazia."""
+    achadas = []
+    for linha in saida.splitlines():
+        m = LINHA_DE_NOTA.fullmatch(linha)
+        if not m:
+            continue
+        texto = m.group(1).strip()
+        for padrao, marcador in VALOR_VARIAVEL:
+            texto = padrao.sub(marcador, texto)
+        rotulo = next((r for p, r in RESSALVAS_CONHECIDAS if re.match(p, texto)), None)
+        if rotulo is None and NOTA_COM_RESSALVA.search(texto):
+            rotulo = texto.split(": ", 1)[0]
+        if rotulo is not None and (rotulo, texto) not in achadas:
+            achadas.append((rotulo, texto))
+    return achadas
+
+
+def dias_sem_snapshot(historico):
+    """(primeiro dia, último dia, dias do calendário entre eles sem nenhum snapshot).
+
+    O dia é a data do nome da pasta (anp_AAAAMMDD_HHMMSSZ): o início da captura em UTC
+    (capturar_anp.py, nome da pasta), o mesmo dia que o conferir_carimbo.py conta (captura.inicio_utc).
+    Snapshot é pasta com ata_snapshot.json, como na lista de pendentes do main. Não diz por que um
+    dia ficou sem snapshot."""
+    dias = set()
+    for d in historico.iterdir():
+        m = re.fullmatch(r"anp_(\d{8})_\d{6}Z", d.name)
+        if m and d.is_dir() and (d / "ata_snapshot.json").is_file():
+            dias.add(datetime.datetime.strptime(m.group(1), "%Y%m%d").date())
+    if not dias:
+        return None, None, []
+    primeiro, ultimo = min(dias), max(dias)
+    serie = (primeiro + datetime.timedelta(days=i) for i in range((ultimo - primeiro).days + 1))
+    return primeiro, ultimo, [x for x in serie if x not in dias]
+
+
 def titulo(n, txt):
     print(f"\n[{n}] {txt}")
     print("-" * 72)
@@ -248,7 +397,7 @@ def main():
                 return 1
             origem = origem_da_chave_do_certificado(cert)
             if origem != "tee":
-                motivo = ("certificado da chave offline: o site ainda está na CVM antiga"
+                motivo = ("certificado da chave guardada fora do ambiente: o site ainda está na CVM antiga"
                           if origem == "offline" else
                           "quote ilegível ou compromisso fora do registro do verificador")
                 for nome in separar_tentativa_falha(d / "ATESTADOS", motivo):
@@ -277,7 +426,7 @@ def main():
         return 1
 
     # ------------------------------------- 4b. pasta da semana + DCAP completo
-    titulo("4b", "Consolidação da semana e verificação completa (5 carimbos)")
+    titulo("4b", "Consolidação da semana e verificação completa (cli.py --cert)")
     semana = RAIZ / "carimbo" / "atestacoes" / f"semana_{hoje_iso()}"
     semana.mkdir(parents=True, exist_ok=True)
     linhas_rel, tudo_ok = [], True
@@ -291,13 +440,13 @@ def main():
         if pdf.is_file():
             (semana / f"{d.name}-certificado.pdf").write_bytes(pdf.read_bytes())
 
-        # 5 carimbos: cadeia PCK até a raiz Intel pinada, ECDSA, medições do
-        # build, commitment e assinatura do emissor. Só isto autoriza "verificado".
+        # O código de saída do `cli.py --cert` decide se o lote passa; o rótulo do relatório, as
+        # ressalvas e o frescor saem do que o verificador imprimiu, não dos campos do certificado.
         if VERIFICADOR.is_file():
             código, saida = roda([sys.executable, VERIFICADOR, "--cert", destino])
             ok = código == 0
         else:
-            ok, saida = False, "verificador DCAP não encontrado"
+            código, ok, saida = None, False, "verificador DCAP não encontrado"
         tudo_ok &= ok
         c = json.loads(destino.read_text(encoding="utf-8"))
         tcb = ""
@@ -305,24 +454,72 @@ def main():
             if "FRESCOR DE TCB" in linha:
                 tcb = linha.split(":")[-1].strip()
         linhas_rel.append((d.name, (c.get("document_hash") or "").removeprefix("0x"),
-                           ("7 carimbos OK" if "collateral" in c else "5 carimbos OK")
-                           if ok else "FALHOU",
-                           tcb or ("congelado" if "collateral" in c else "não congelado"),
+                           rotulo_da_verificacao(código, saida),
+                           None if código is None else ressalvas_do_verificador(saida),
+                           tcb or ("não informado pelo verificador" if "collateral" in c
+                                   else "não congelado"),
                            pdf.is_file()))
 
     if linhas_rel:
         rel = [f"# Atestação da semana, lote de {hoje_iso()}", "",
                f"Snapshots atestados: {len(linhas_rel)}", "",
-               "| snapshot | sha256 da ata | verificação | frescor | certificado PDF |",
-               "|---|---|---|---|---|"]
-        for nome, h, v, tcb, tem_pdf in linhas_rel:
-            rel.append(f"| `{nome}` | `{h[:16]}…` | {v} | {tcb} | "
+               "| snapshot | sha256 da ata | verificação | ressalvas do verificador | frescor | certificado PDF |",
+               "|---|---|---|---|---|---|"]
+        celula = lambda s: s.replace("|", "\\|")   # texto do verificador, dentro da tabela
+        # legenda: rótulo -> (certificados com ele, textos distintos), na ordem em que aparece
+        legenda = {}
+        for nome, h, v, ress, tcb, tem_pdf in linhas_rel:
+            rotulos = list(dict.fromkeys(r for r, _ in ress or []))
+            for r, texto in ress or []:
+                legenda.setdefault(r, [set(), []])
+                legenda[r][0].add(nome)
+                if texto not in legenda[r][1]:
+                    legenda[r][1].append(texto)
+            col = ("o verificador não rodou" if ress is None
+                   else "; ".join(rotulos) or "nenhuma declarada")
+            rel.append(f"| `{nome}` | `{h[:16]}…` | {celula(v)} | {celula(col)} | {celula(tcb)} | "
                        f"{'sim' if tem_pdf else 'não'} |")
-        rel += ["", "Verificação executada com o verificador DCAP completo, sem rede:",
-                "cadeia de certificados até a raiz do fabricante pinada, assinaturas,",
-                "medições do build, commitment e assinatura do emissor.", "",
-                "Reexecutar a qualquer momento:", "",
+        rel += ["", "Coluna \"verificação\": o que o `cli.py --cert` do DCAP-Offline-Verifier imprimiu sobre",
+                "o certificado desta pasta, rodado sem rede (o collateral do fabricante e o carimbo de",
+                "tempo, quando existem, vêm embutidos no certificado). \"aceito\" é saída 0; \"FALHOU\" é",
+                "qualquer outra, com a linha de recusa do verificador. As etapas são as que ele numera:",
+                "1 a 4b, a cadeia PCK até a raiz Intel pinada, as assinaturas do QE Report e do quote, a",
+                "identidade do Quoting Enclave e os atributos do TD; 5, o sistema reconhecido (pino de",
+                "medição ou event log); 6 e 7, só com collateral, a revogação e o nível de TCB; 8, só com",
+                "carimbo de tempo, o carimbo RFC 3161 sobre o quote. Além das etapas, a saída 0 exige,",
+                "entre outras conferências do portão do verificador, a assinatura do emissor com a chave",
+                "que o compromisso do quote aponta, o vínculo do quote com o hash da ata e, para a chave",
+                "antiga do enclave, carimbo de tempo verificado anterior a 2026-11-04T00:00:00Z e a lista",
+                "fechada. Etapa 5 parcial: a imagem-base é a de um build pinado e só o RTMR3 (aplicação)",
+                "difere do pino. Para a chave guardada fora do ambiente, a etapa 5 é relato e não decide",
+                "a saída; para a chave do enclave, a saída 0 exige a etapa 5 OK.", "",
+                "Coluna \"ressalvas do verificador\": as notas em que o `cli.py --cert` declarou o que não",
+                "conferiu, não congelou, não avaliou, não executou, não julgou ou não afirmou sobre o",
+                "certificado daquela linha, com \"NÃO\" em maiúsculas ou em minúsculas (inclusive a validade",
+                "das cadeias conferida no relógio de quem verifica, por falta de carimbo de tempo válido),",
+                "transcritas por um rótulo curto. Nota que relata resultado (aceito, reconhecido, \"Build",
+                "NÃO reconhecido\") não entra: o resultado está na coluna \"verificação\". Abaixo, cada",
+                "rótulo, quantos certificados desta pasta trouxeram a nota e o texto dela como o verificador",
+                "imprimiu, com o marcador `<data>`, `<rodada>`, `<fmspc>` ou `<n>` no lugar do valor que",
+                "muda de um certificado para outro e que a saída de cada um traz.", ""]
+        if not legenda:
+            rel.append("Nenhum certificado desta pasta trouxe nota desse tipo.")
+        for r, (nomes, textos) in legenda.items():
+            if len(textos) == 1:
+                rel.append(f"- **{r}** ({len(nomes)} certificado(s)): {textos[0]}")
+            else:
+                rel.append(f"- **{r}** ({len(nomes)} certificado(s)), com estes textos:")
+                rel += [f"  - {t}" for t in textos]
+        rel += ["", "Reexecutar a qualquer momento:", "",
                 "```", f"python <verificador>\\cli.py --cert semana_{hoje_iso()}\\<arquivo>-autocontido.json", "```"]
+        primeiro, ultimo, faltam = dias_sem_snapshot(HISTORICO)
+        if primeiro is not None:
+            lista = ", ".join(x.isoformat() for x in faltam) or "nenhum"
+            rel += ["", "## Dias sem snapshot", "",
+                    f"Série de {primeiro.isoformat()} a {ultimo.isoformat()}, pela data UTC no nome de "
+                    "cada pasta de carimbo/historico (o início da captura). Dias do calendário sem "
+                    f"nenhum snapshot: {lista}."]
+            print(f"    dias sem snapshot de {primeiro.isoformat()} a {ultimo.isoformat()}: {lista}")
         (semana / "RELATORIO.md").write_text("\n".join(rel) + "\n", encoding="utf-8")
         print(f"    pasta da semana: {semana}")
         print(f"    {len(linhas_rel)} certificado(s) consolidado(s) · "
