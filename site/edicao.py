@@ -151,6 +151,34 @@ def indicadores(pasta: Path) -> dict:
             "ultima_aprovacao_rdi": ult_rdi}
 
 
+def status_pdi_por_protocolo(pasta: Path) -> dict:
+    """PROTOCOLO -> STATUS_PDI na lista de processos do painel naquele snapshot."""
+    proc = parse_dsr(json.loads((pasta / "01_DESCOMISSIONAMENTO_PROCESSOS.json")
+                                .read_text(encoding="utf-8")),
+                     "DESCOMISSIONAMENTO_PROCESSOS")
+    out = {}
+    for r in proc:
+        k = r.get("PROTOCOLO")
+        if k in out:
+            raise RuntimeError(f"protocolo repetido na lista do painel: {k}")
+        out[k] = r.get("STATUS_PDI") or ""
+    return out
+
+
+def movimento_da_lista(pasta_ant: Path, pasta: Path) -> dict:
+    """Processos que saíram e entraram na lista do painel entre dois snapshots, e
+    planos que passaram a constar ou deixaram de constar como Aprovado. Só conta o
+    que o painel publica; não afirma a causa."""
+    a, b = status_pdi_por_protocolo(pasta_ant), status_pdi_por_protocolo(pasta)
+    return {"processos_antes": len(a),
+            "saiu_da_lista": sum(1 for k in a if k not in b),
+            "entrou_na_lista": sum(1 for k in b if k not in a),
+            "deixou_de_constar_aprovado": sum(1 for k, s in a.items()
+                                              if s == "Aprovado" and b.get(k) != "Aprovado"),
+            "passou_a_constar_aprovado": sum(1 for k, s in b.items()
+                                             if s == "Aprovado" and a.get(k) != "Aprovado")}
+
+
 def gerar_edicao() -> dict:
     """Indicadores da edição atual + delta contra a anterior + persistência."""
     pasta, ata_hash = snapshot_atestado_mais_recente()
@@ -175,6 +203,9 @@ def gerar_edicao() -> dict:
         for k in atual["ciclo"]:
             delta["ciclo." + k] = atual["ciclo"][k] - anterior["ciclo"].get(k, 0)
         atual["delta_contra"] = anterior["snapshot"]
+        pasta_ant = HISTORICO / anterior["snapshot"]
+        if (pasta_ant / "01_DESCOMISSIONAMENTO_PROCESSOS.json").is_file():
+            atual["lista_processos"] = movimento_da_lista(pasta_ant, pasta)
     atual["delta"] = delta
 
     destino = EDICOES / f"ed_{atual['snapshot']}.json"

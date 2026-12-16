@@ -442,6 +442,37 @@ def ed_tbody(lang):
     return "".join(linhas)
 
 
+def _n(q, sing, plur):
+    return f"{q} {sing if q == 1 else plur}"
+
+
+def ed_lista(lang):
+    """Frase do movimento da lista de processos do painel entre as duas edições
+    (edicao.movimento_da_lista). Vazia na primeira edição ou sem a captura anterior."""
+    m = ed.get("lista_processos")
+    if not m:
+        return ""
+    n, s, e = ed["total_processos"], m["saiu_da_lista"], m["entrou_na_lista"]
+    d, p = m["deixou_de_constar_aprovado"], m["passou_a_constar_aprovado"]
+    exigir("ed_lista_total", n, m["processos_antes"] - s + e)
+    exigir("ed_lista_pdi_aprovados", ed["delta"]["pdi_aprovados"], p - d)
+    if lang == "en":
+        porque = " (left the list or changed status in the panel)" if d else ""
+        return (f" Process list in the panel: {n} in this edition, {m['processos_antes']} in the "
+                f"previous one. Between the two, {_n(s, 'process', 'processes')} left the list and "
+                f"{e} entered; {_n(d, 'plan', 'plans')} stopped being listed as approved{porque} "
+                f"and {p} started being listed as approved. "
+                f"The monitor records the list as the panel publishes it, without asserting the cause.")
+    porque = ("" if not d else " (saiu da lista ou mudou de status no painel)" if d == 1
+              else " (saíram da lista ou mudaram de status no painel)")
+    return (f" Lista de processos do painel: {n} nesta edição, {m['processos_antes']} na anterior. "
+            f"Entre as duas, {_n(s, 'processo saiu', 'processos saíram')} da lista e "
+            f"{_n(e, 'entrou', 'entraram')}; {_n(d, 'plano deixou', 'planos deixaram')} de constar "
+            f"como {'aprovado' if d == 1 else 'aprovados'}{porque} e "
+            f"{_n(p, 'passou', 'passaram')} a constar. O monitor registra a lista como o "
+            f"painel a publica, sem afirmar a causa.")
+
+
 if ed:
     soma_ciclo = sum(ed["ciclo"].values())
     exigir("ed_soma_ciclo", ed["total_offshore"], soma_ciclo)
@@ -460,12 +491,12 @@ if ed:
                         "from the second edition on."
                         if not ed["delta"] else
                         f"Changes measured against the previous attested "
-                        f"edition ({ed.get('delta_contra', '')})."),
+                        f"edition ({ed.get('delta_contra', '')})." + ed_lista("en")),
         "ED_DELTA_PT": ("Primeira edição: esta é a linha de base. As mudanças "
                         "aparecem a partir da segunda."
                         if not ed["delta"] else
                         f"Mudanças medidas contra a edição atestada anterior "
-                        f"({ed.get('delta_contra', '')})."),
+                        f"({ed.get('delta_contra', '')})." + ed_lista("pt")),
     }
 else:
     ED_V = {}
