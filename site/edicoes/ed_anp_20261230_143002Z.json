@@ -1,0 +1,50 @@
+{
+  "snapshot": "anp_20261230_143002Z",
+  "captura_utc": "2026-12-30T14:30:02Z",
+  "painel_refresh_utc": "2026-12-30T14:22:25Z",
+  "total_offshore": 254,
+  "total_processos": 190,
+  "ciclo": {
+    "operando": 98,
+    "extensao_vida": 11,
+    "aguarda_descom": 35,
+    "em_descom": 15,
+    "descomissionada": 14,
+    "hibernacao": 8,
+    "em_construcao": 9,
+    "outras": 64
+  },
+  "pdi_aprovados": 128,
+  "pdi_recebidos": 19,
+  "rdi_aprovados": 43,
+  "ultima_aprovacao_pdi": "2026-12-01",
+  "ultima_aprovacao_rdi": "2026-11-24",
+  "ata_sha256": "b981d9bfe2b5e314d365672b8fd09cee00049d26ef2a0676e482f8970584b39c",
+  "delta_contra": "anp_20261216_143002Z",
+  "lista_processos": {
+    "processos_antes": 159,
+    "saiu_da_lista": 0,
+    "entrou_na_lista": 31,
+    "deixou_de_constar_aprovado": 0,
+    "passou_a_constar_aprovado": 31,
+    "retorno": {
+      "snapshot": "anp_20261125_143003Z",
+      "ja_na_lista": 31,
+      "ja_aprovado": 31
+    }
+  },
+  "delta": {
+    "total_offshore": 0,
+    "pdi_aprovados": 31,
+    "pdi_recebidos": 1,
+    "rdi_aprovados": 8,
+    "ciclo.operando": 1,
+    "ciclo.extensao_vida": 0,
+    "ciclo.aguarda_descom": 0,
+    "ciclo.em_descom": 0,
+    "ciclo.descomissionada": 0,
+    "ciclo.hibernacao": 0,
+    "ciclo.em_construcao": 0,
+    "ciclo.outras": -1
+  }
+}

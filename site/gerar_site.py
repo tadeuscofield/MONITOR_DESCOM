@@ -446,6 +446,29 @@ def _n(q, sing, plur):
     return f"{q} {sing if q == 1 else plur}"
 
 
+def ed_retorno(lang, r, e, p):
+    """Frase dos processos e planos que voltaram: já constavam numa edição atestada
+    mais antiga (edicao.retorno_a_lista). Vazia quando não houve volta."""
+    if not r:
+        return ""
+    x, y = r["ja_na_lista"], r["ja_aprovado"]
+    exigir("ed_retorno_na_lista", x <= e, True)
+    exigir("ed_retorno_aprovado", y <= p, True)
+    d = r["snapshot"][4:12]
+    if lang == "en":
+        partes = ([f"{x} of {'the ' if e > 1 else ''}{_n(e, 'process', 'processes')} that entered "
+                   f"{'was' if x == 1 else 'were'} already on the list"] if x else []) + (
+                  [f"{y} of {'the ' if p > 1 else ''}{_n(p, 'plan', 'plans')} that started being listed "
+                   f"{'was' if y == 1 else 'were'} already listed as approved"] if y else [])
+        return (f" In the attested edition of {d[:4]}-{d[4:6]}-{d[6:]}, "
+                f"{' and '.join(partes)}.")
+    partes = ([f"{x} {'dos' if e > 1 else 'de'} {_n(e, 'processo que entrou', 'processos que entraram')} já "
+               f"{'estava' if x == 1 else 'estavam'} na lista"] if x else []) + (
+              [f"{y} {'dos' if p > 1 else 'de'} {_n(p, 'plano que passou', 'planos que passaram')} a constar já "
+               f"{'constava como aprovado' if y == 1 else 'constavam como aprovados'}"] if y else [])
+    return (f" Na edição atestada de {d[6:]}/{d[4:6]}/{d[:4]}, {' e '.join(partes)}.")
+
+
 def ed_lista(lang):
     """Frase do movimento da lista de processos do painel entre as duas edições
     (edicao.movimento_da_lista). Vazia na primeira edição ou sem a captura anterior."""
@@ -461,7 +484,8 @@ def ed_lista(lang):
         return (f" Process list in the panel: {n} in this edition, {m['processos_antes']} in the "
                 f"previous one. Between the two, {_n(s, 'process', 'processes')} left the list and "
                 f"{e} entered; {_n(d, 'plan', 'plans')} stopped being listed as approved{porque} "
-                f"and {p} started being listed as approved. "
+                f"and {p} started being listed as approved."
+                f"{ed_retorno('en', m.get('retorno'), e, p)} "
                 f"The monitor records the list as the panel publishes it, without asserting the cause.")
     porque = ("" if not d else " (saiu da lista ou mudou de status no painel)" if d == 1
               else " (saíram da lista ou mudaram de status no painel)")
@@ -469,7 +493,8 @@ def ed_lista(lang):
             f"Entre as duas, {_n(s, 'processo saiu', 'processos saíram')} da lista e "
             f"{_n(e, 'entrou', 'entraram')}; {_n(d, 'plano deixou', 'planos deixaram')} de constar "
             f"como {'aprovado' if d == 1 else 'aprovados'}{porque} e "
-            f"{_n(p, 'passou', 'passaram')} a constar. O monitor registra a lista como o "
+            f"{_n(p, 'passou', 'passaram')} a constar."
+            f"{ed_retorno('pt', m.get('retorno'), e, p)} O monitor registra a lista como o "
             f"painel a publica, sem afirmar a causa.")
 
 

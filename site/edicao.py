@@ -179,6 +179,24 @@ def movimento_da_lista(pasta_ant: Path, pasta: Path) -> dict:
                                              if s == "Aprovado" and a.get(k) != "Aprovado")}
 
 
+def retorno_a_lista(pasta_ant: Path, pasta: Path, mais_antigas: list) -> dict:
+    """Dos processos que entraram e dos planos que passaram a constar como Aprovado,
+    quantos já estavam assim numa edição atestada mais antiga. Usa a mais recente das
+    antigas em que houver algum; vazio quando não há nenhum ou falta a captura."""
+    a, b = status_pdi_por_protocolo(pasta_ant), status_pdi_por_protocolo(pasta)
+    entrou = [k for k in b if k not in a]
+    passou = [k for k, s in b.items() if s == "Aprovado" and a.get(k) != "Aprovado"]
+    for antiga in mais_antigas:
+        if not (antiga / "01_DESCOMISSIONAMENTO_PROCESSOS.json").is_file():
+            continue
+        o = status_pdi_por_protocolo(antiga)
+        x = sum(1 for k in entrou if k in o)
+        y = sum(1 for k in passou if o.get(k) == "Aprovado")
+        if x or y:
+            return {"snapshot": antiga.name, "ja_na_lista": x, "ja_aprovado": y}
+    return {}
+
+
 def gerar_edicao() -> dict:
     """Indicadores da edição atual + delta contra a anterior + persistência."""
     pasta, ata_hash = snapshot_atestado_mais_recente()
@@ -206,6 +224,11 @@ def gerar_edicao() -> dict:
         pasta_ant = HISTORICO / anterior["snapshot"]
         if (pasta_ant / "01_DESCOMISSIONAMENTO_PROCESSOS.json").is_file():
             atual["lista_processos"] = movimento_da_lista(pasta_ant, pasta)
+            antigas = [HISTORICO / p.stem.removeprefix("ed_") for p in reversed(anteriores)
+                       if p.stem.removeprefix("ed_") < anterior["snapshot"]]
+            retorno = retorno_a_lista(pasta_ant, pasta, antigas)
+            if retorno:
+                atual["lista_processos"]["retorno"] = retorno
     atual["delta"] = delta
 
     destino = EDICOES / f"ed_{atual['snapshot']}.json"
